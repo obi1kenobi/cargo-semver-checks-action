@@ -56,9 +56,13 @@ inputs:
     required: false
     default: ''
   version:
-    description: "Cargo semver-checks' version to use."
+    description: >-
+      By default, the action installs the latest release of `cargo-semver-checks`.
+      If `cargo-semver-checks` is already on `PATH`, the action skips installation
+      and runs `cargo semver-checks`, letting Cargo find the subcommand.
+      An explicit value always installs the requested release. Use an exact version
+      such as `0.49.0` or `v0.49.0`, or set `latest`.
     required: false
-    default: 'latest'
 outputs:
   rustc-version:
     description: 'The rustc version used in the cargo-semver-checks run.'

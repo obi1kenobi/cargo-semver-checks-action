@@ -58,7 +58,7 @@ Every argument is optional.
 | `baseline-version`   | Version from registry to look up as a baseline. | |
 | `baseline-rev`       | Git revision, branch, or tag to use as a baseline. | |
 | `baseline-root`      | Directory containing baseline crate source. | |
-| `version`            | Cargo semver-checks' version to use. | latest |
+| `version`            | Version of `cargo-semver-checks` to install. An explicit value always installs the requested release. Use an exact version such as `0.49.0` or `v0.49.0`, or set `latest`. | Installs the latest release. If `cargo-semver-checks` is already on `PATH`, the action skips installation and runs `cargo semver-checks`, letting Cargo find the subcommand. |
 
 ## Action outputs
 
@@ -155,6 +155,16 @@ By default, the action installs (if necessary) and then uses the `stable` toolch
   with:
     rust-toolchain: nightly
 ```
+
+For an older Rust toolchain, pin a release of `cargo-semver-checks` that can read that toolchain’s rustdoc output.
+
+```yaml
+- uses: obi1kenobi/cargo-semver-checks-action@v2
+  with:
+    rust-toolchain: '1.92.0'
+    version: '0.49.0'
+```
+
 If you want to setup the toolchain manually, you can set `rust-toolchain` to `manual`. In this case, the action assumes some Rust toolchain is already installed and uses the default one:
 ```yaml
 - name: Setup Rust
