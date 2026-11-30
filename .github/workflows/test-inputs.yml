@@ -507,3 +507,43 @@ jobs:
         uses: ./action/
         with:
           baseline-root: ${{ runner.temp }}/baseline
+
+  test-version:
+    name: Use a pinned cargo-semver-checks version with an older Rust toolchain
+    runs-on: ubuntu-latest
+    env:
+      VERSION: '0.49.0'
+    steps:
+      - name: Checkout the test repository
+        uses: actions/checkout@v7
+        with:
+          repository: mgr0dzicki/cargo-semver-action-ref-slice
+          ref: patch_change
+      - name: Checkout the action
+        uses: actions/checkout@v7
+        with:
+          path: action
+      - name: Add a different cargo-semver-checks version to PATH
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/preinstalled-cargo-semver-checks"
+          gh release download v0.50.0 --repo obi1kenobi/cargo-semver-checks \
+            --pattern '*-x86_64-unknown-linux-gnu.tar.gz' --output - | tar xz -C "$RUNNER_TEMP/preinstalled-cargo-semver-checks"
+          echo "$RUNNER_TEMP/preinstalled-cargo-semver-checks" >> "$GITHUB_PATH"
+      - name: Run the action on ref_slice patch change
+        uses: ./action/
+        env:
+          # Use a nonexistent path to simulate a stale CARGO from a removed toolchain.
+          # When the action launches the pinned cargo-semver-checks binary directly,
+          # it must set CARGO to the selected toolchain's Cargo
+          # so the binary can run `cargo metadata`.
+          CARGO: ${{ runner.temp }}/old-toolchain/bin/cargo
+        with:
+          version: ${{ env.VERSION }}
+          rust-toolchain: '1.92.0'
+      - name: Verify the cargo-semver-checks version on PATH
+        run: |
+          actual=$(cargo-semver-checks --version)
+          echo "$actual"
+          test "$actual" = "cargo-semver-checks $VERSION"
