@@ -13,15 +13,15 @@ export function getErrorMessage(error: unknown): string {
     }
 }
 
-export function getPlatformMatchingTarget(): string {
-    const platform = os.platform() as string;
+export function getPlatformMatchingTarget(platform = os.platform(), arch = os.arch()): string {
+    const rustArch = arch === "arm64" ? "aarch64" : "x86_64";
     switch (platform) {
         case "linux":
-            return "x86_64-unknown-linux-gnu";
+            return `${rustArch}-unknown-linux-gnu`;
         case "win32":
-            return "x86_64-pc-windows-msvc";
+            return `${rustArch}-pc-windows-msvc`;
         case "darwin":
-            return "x86_64-apple-darwin";
+            return `${rustArch}-apple-darwin`;
         default:
             throw new Error("Unsupported runner");
     }
