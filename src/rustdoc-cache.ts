@@ -7,22 +7,17 @@ import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 import * as rustCore from "@actions-rs/core";
 
-import {
-    getCargoSemverChecksVersion,
-    getRustcVersion,
-    hashFiles,
-    hashFolderContent,
-} from "./utils";
+import { getRustcVersion, hashFiles, hashFolderContent } from "./utils";
 
 export class RustdocCache {
-    private readonly cargo;
+    private readonly cargoSemverChecksVersion;
     private readonly cachePath;
     private readonly workspaceRoot;
     private restoredCacheKey = "";
     private __cacheKey = "";
 
-    constructor(cargo: rustCore.Cargo, cachePath: string, workspaceRoot: string) {
-        this.cargo = cargo;
+    constructor(cargoSemverChecksVersion: string, cachePath: string, workspaceRoot: string) {
+        this.cargoSemverChecksVersion = cargoSemverChecksVersion;
         this.cachePath = path.resolve(cachePath);
         this.workspaceRoot = path.resolve(workspaceRoot);
     }
@@ -65,7 +60,7 @@ export class RustdocCache {
                 rustCore.input.getInput("shared-key") || this.getRunDependentKey(),
                 os.platform() as string,
                 await getRustcVersion(),
-                await getCargoSemverChecksVersion(this.cargo),
+                this.cargoSemverChecksVersion.replace(/\s/g, "-"),
                 await this.getCargoLocksHash(),
                 "semver-checks-rustdoc",
             ].join("-");

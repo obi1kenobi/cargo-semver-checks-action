@@ -16,7 +16,8 @@ This repository contains a JavaScript GitHub Action that runs `cargo semver-chec
 
 - The action installs and uses the requested Rust toolchain unless `rust-toolchain=manual`; default is `stable`.
 - The action forces `CARGO_TARGET_DIR=semver-checks/target` so workspace vs. single-crate runs behave consistently.
-- If `cargo-semver-checks` is not already available, the action first tries to download a precompiled binary from the latest `obi1kenobi/cargo-semver-checks` GitHub release, then falls back to `cargo install cargo-semver-checks --locked`.
+- By default, the action installs the latest release of `cargo-semver-checks`. If `cargo-semver-checks` is already on `PATH`, the action skips installation and uses Cargo’s subcommand lookup. An explicit `version` (an exact release or `latest`) always installs the requested release and runs that binary directly.
+- To install `cargo-semver-checks`, the action first tries a precompiled binary from GitHub. If that fails, it runs `cargo install cargo-semver-checks --locked`, adding `--version` for an exact pin.
 - Rustdoc caching is central behavior. The cache key is built from:
   - `prefix-key`
   - `shared-key`, or else `GITHUB_JOB` plus a hash of `package`, `exclude`, and `manifest-path`

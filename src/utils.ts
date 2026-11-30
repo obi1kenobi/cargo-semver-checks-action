@@ -4,7 +4,6 @@ import * as crypto from "crypto";
 import { glob } from "glob";
 import { hashElement } from "folder-hash";
 import * as exec from "@actions/exec";
-import * as rustCore from "@actions-rs/core";
 
 export function getErrorMessage(error: unknown): string {
     if (error instanceof Error) {
@@ -67,11 +66,5 @@ function removeWhitespaces(str: string): string {
 export async function getRustcVersion(): Promise<string> {
     const stdout = { s: "" };
     await exec.exec("rustc", ["--version"], makeExecOptions(stdout));
-    return removeWhitespaces(stdout.s);
-}
-
-export async function getCargoSemverChecksVersion(cargo: rustCore.Cargo): Promise<string> {
-    const stdout = { s: "" };
-    await cargo.call(["semver-checks", "--version"], makeExecOptions(stdout));
     return removeWhitespaces(stdout.s);
 }

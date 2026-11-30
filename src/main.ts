@@ -1,6 +1,8 @@
 import * as path from "path";
+import { mkdtemp } from "fs/promises";
 import * as core from "@actions/core";
 import * as github from "@actions/github";
+import * as exec from "@actions/exec";
 import * as io from "@actions/io";
 import * as toolCache from "@actions/tool-cache";
 import * as rustCore from "@actions-rs/core";
@@ -55,15 +57,15 @@ function getGitHubToken(): string {
     return token;
 }
 
-async function getCargoSemverChecksDownloadURL(target: string): Promise<string> {
+async function getCargoSemverChecksDownloadURL(target: string, version: string): Promise<string> {
     const octokit = github.getOctokit(getGitHubToken());
 
-    const getReleaseUrl = await octokit.rest.repos.getLatestRelease({
-        owner: "obi1kenobi",
-        repo: "cargo-semver-checks",
-    });
+    const repo = { owner: "obi1kenobi", repo: "cargo-semver-checks" };
+    const release = version
+        ? await octokit.rest.repos.getReleaseByTag({ ...repo, tag: `v${version}` })
+        : await octokit.rest.repos.getLatestRelease(repo);
 
-    const asset = getReleaseUrl.data.assets.find((asset) => {
+    const asset = release.data.assets.find((asset) => {
         return asset["name"].endsWith(`${target}.tar.gz`);
     });
 
@@ -108,17 +110,21 @@ async function installRustUpIfRequested(): Promise<void> {
     }
 }
 
-async function runCargoSemverChecks(cargo: rustCore.Cargo): Promise<void> {
+async function runCargoSemverChecks(command: string): Promise<void> {
     // The default location of the target directory varies depending on whether
     // the action is run inside a workspace or on a single crate. We therefore
     // need to set the target directory explicitly.
     process.env["CARGO_TARGET_DIR"] = CARGO_TARGET_DIR;
 
-    await cargo.call(["semver-checks", "check-release"].concat(getCheckReleaseArguments()));
+    // Pass Cargo's leading "semver-checks" argument even when invoking the binary directly.
+    // Only 0.49.0 and later insert it when omitted.
+    // https://github.com/obi1kenobi/cargo-semver-checks/pull/1652
+    // Releases before 0.21.0 also require the explicit "check-release" subcommand.
+    await exec.exec(command, ["semver-checks", "check-release"].concat(getCheckReleaseArguments()));
 }
 
-async function installCargoSemverChecksFromPrecompiledBinary(): Promise<void> {
-    const url = await getCargoSemverChecksDownloadURL(getPlatformMatchingTarget());
+async function installCargoSemverChecksFromPrecompiledBinary(version: string): Promise<void> {
+    const url = await getCargoSemverChecksDownloadURL(getPlatformMatchingTarget(), version);
 
     core.info(`downloading cargo-semver-checks from ${url}`);
     const tarballPath = await toolCache.downloadTool(url, undefined, `token ${getGitHubToken()}`, {
@@ -130,25 +136,36 @@ async function installCargoSemverChecksFromPrecompiledBinary(): Promise<void> {
     core.addPath(binPath);
 }
 
-async function installCargoSemverChecksUsingCargo(cargo: rustCore.Cargo): Promise<void> {
-    await cargo.call(["install", "cargo-semver-checks", "--locked"]);
-}
-
-async function installCargoSemverChecks(cargo: rustCore.Cargo): Promise<void> {
-    if ((await io.which("cargo-semver-checks")) != "") {
-        return;
+async function installCargoSemverChecks(cargo: rustCore.Cargo, requested: string): Promise<void> {
+    if (!requested) {
+        if (await io.which("cargo-semver-checks")) {
+            return;
+        }
+        core.info("cargo-semver-checks is not installed, installing now...");
     }
 
-    core.info("cargo-semver-checks is not installed, installing now...");
-
+    const version = requested === "latest" ? "" : requested;
     try {
-        await installCargoSemverChecksFromPrecompiledBinary();
+        await installCargoSemverChecksFromPrecompiledBinary(version);
     } catch (error) {
         core.info("Failed to download precompiled binary of cargo-semver-checks.");
         core.info(`Error: ${getErrorMessage(error)}`);
         core.info("Installing using cargo install...");
 
-        await installCargoSemverChecksUsingCargo(cargo);
+        const args = [
+            "install",
+            "cargo-semver-checks",
+            "--locked",
+            ...optionIfValueProvided("--version", version),
+        ];
+        if (requested) {
+            // A previous action step may have put a different release earlier on PATH.
+            const root = await mkdtemp(path.join(process.env.RUNNER_TEMP!, "cargo-semver-checks-"));
+            await cargo.call([...args, "--root", root]);
+            core.addPath(path.join(root, "bin"));
+        } else {
+            await cargo.call(args);
+        }
     }
 }
 
@@ -159,18 +176,42 @@ async function run(): Promise<void> {
     await installRustUpIfRequested();
 
     const cargo = await rustCore.Cargo.get();
+    const input = rustCore.input.getInput("version");
+    const requested = input.replace(/^v(?=\d)/, "");
+    const pinned = requested !== "" && requested !== "latest";
+    if (pinned && (!/^\d/.test(requested) || !toolCache.isExplicitVersion(requested))) {
+        throw new Error(
+            `Invalid version input '${input}'. Use 'latest' or an exact cargo-semver-checks version such as '0.49.0'.`,
+        );
+    }
 
-    await installCargoSemverChecks(cargo);
+    await installCargoSemverChecks(cargo, requested);
     core.setOutput("rustc-version", await getRustcVersion());
 
+    let command = "cargo";
+    if (requested) {
+        // Cargo can prefer its own bin directory over PATH when resolving a subcommand.
+        // Run the requested binary directly and point its metadata queries at the selected Cargo.
+        command = "cargo-semver-checks";
+        process.env["CARGO"] = await io.which("cargo", true);
+    }
+    const { stdout } = await exec.getExecOutput(command, ["semver-checks", "--version"]);
+    const cargoSemverChecksVersion = stdout.trim();
+    // Cargo ignores build metadata when matching --version against registry releases.
+    if (pinned && cargoSemverChecksVersion !== `cargo-semver-checks ${requested}`) {
+        throw new Error(
+            `Requested cargo-semver-checks ${requested}, but the binary on PATH reports '${cargoSemverChecksVersion}'.`,
+        );
+    }
+
     const cache = new RustdocCache(
-        cargo,
+        cargoSemverChecksVersion,
         path.join(CARGO_TARGET_DIR, "semver-checks", "cache"),
         manifestDir,
     );
 
     await cache.restore();
-    await runCargoSemverChecks(cargo);
+    await runCargoSemverChecks(command);
     await cache.save();
 }
 
